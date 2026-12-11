@@ -20,6 +20,7 @@ interface DocumentLibraryProps {
   onSelectDocument: (item: DocumentItem) => void;
   onUploadFiles: (files: FileList | File[]) => void;
   onRemoveDocument: (id: string) => void;
+  onClearAll: () => void;
   onDismissError: () => void;
 }
 
@@ -34,6 +35,7 @@ export const DocumentLibrary: React.FC<DocumentLibraryProps> = ({
   onSelectDocument,
   onUploadFiles,
   onRemoveDocument,
+  onClearAll,
   onDismissError,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -250,6 +252,16 @@ export const DocumentLibrary: React.FC<DocumentLibraryProps> = ({
                 className="h-8 w-48 rounded-md border border-slate-200 bg-white pr-3 pl-8 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-700 focus:ring-2 focus:ring-blue-700/15 focus:outline-none sm:w-56"
               />
             </div>
+
+            {documents.length > 0 && (
+              <button
+                type="button"
+                onClick={onClearAll}
+                className="h-8 rounded-md border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700 whitespace-nowrap shrink-0"
+              >
+                Clear All
+              </button>
+            )}
           </div>
         </div>
 

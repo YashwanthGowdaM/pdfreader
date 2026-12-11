@@ -1,7 +1,7 @@
 {
   "name": "react-example",
-  "description": "Folio PDF, Word, and text document reader",
-  "author": "Folio",
+  "description": "ReadMyFile PDF, Word, and text document reader",
+  "author": "ReadMyFile",
   "private": true,
   "version": "1.0.0",
   "type": "module",

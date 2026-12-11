@@ -4,14 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version (e.g. 1.0.0). Leave blank to use package.json version."
+        description: "Release version (e.g. 1.0.1). Leave blank to use package.json version."
         required: false
         default: ""
-      publish_release:
-        description: "Publish .exe installers to GitHub Releases"
-        type: boolean
-        required: false
-        default: true
   push:
     branches:
       - main
@@ -39,26 +34,21 @@ jobs:
         run: |
           $pkgVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $tag = ""
-          $shouldRelease = "false"
 
           if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -match "^v(.+)$") {
             $version = $Matches[1]
             $tag = $env:GITHUB_REF_NAME
-            $shouldRelease = "true"
           } elseif ("${{ github.event_name }}" -eq "workflow_dispatch") {
             $inputVer = "${{ inputs.version }}".Trim().TrimStart("v")
             $version = if ($inputVer) { $inputVer } else { $pkgVersion }
             $tag = "v$version"
-            if ("${{ inputs.publish_release }}" -eq "true") {
-              $shouldRelease = "true"
-            }
           } else {
             $version = $pkgVersion
+            $tag = "v$version"
           }
 
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-          "should_release=$shouldRelease" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
       - name: Install dependencies
         run: |
@@ -82,12 +72,11 @@ jobs:
       - name: Upload Windows build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Folio-Windows-${{ steps.meta.outputs.version }}
+          name: ReadMyFile-Windows-${{ steps.meta.outputs.version }}
           path: |
             release/*.exe
 
       - name: Publish to GitHub Releases
-        if: steps.meta.outputs.should_release == 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -107,5 +96,5 @@ jobs:
           if ($releaseExists) {
             gh release upload $tag $files --clobber
           } else {
-            gh release create $tag $files --title "Folio $tag" --generate-notes
+            gh release create $tag $files --target "${{ github.sha }}" --title "ReadMyFile $tag" --generate-notes
           }

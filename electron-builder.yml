@@ -1,9 +1,10 @@
-appId: com.folio.reader
-productName: Folio
-copyright: Copyright © 2026 Folio
+appId: com.readmyfile.app
+productName: ReadMyFile
+copyright: Copyright © 2026 ReadMyFile
 
 directories:
   output: release
+  buildResources: build
 
 files:
   - dist/**/*
@@ -12,6 +13,7 @@ files:
   - "!node_modules/**/*"
 
 win:
+  icon: build/icon.ico
   target:
     - target: nsis
       arch:
@@ -22,6 +24,9 @@ win:
 
 nsis:
   artifactName: "${productName}-Setup-${version}.${ext}"
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  installerHeaderIcon: build/icon.ico
   oneClick: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true

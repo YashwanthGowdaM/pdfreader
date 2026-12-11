@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Copy,
   Maximize2,
+  Minimize2,
   PanelLeft,
   ZoomIn,
   ZoomOut,
@@ -18,7 +19,11 @@ import { HtmlSheetPageView } from './HtmlSheetPageView';
 interface DocumentReaderProps {
   doc: ActiveDocument;
   zoom: number;
+  initialPage?: number;
+  isFitMode: boolean;
+  onSetFitMode: (active: boolean) => void;
   onZoomChange: (nextZoom: number) => void;
+  onPageChange?: (page: number) => void;
   onBackToLibrary: () => void;
 }
 
@@ -30,7 +35,11 @@ const ZOOM_STEP = 0.15;
 export const DocumentReader: React.FC<DocumentReaderProps> = ({
   doc,
   zoom,
+  initialPage = 1,
+  isFitMode,
+  onSetFitMode,
   onZoomChange,
+  onPageChange,
   onBackToLibrary,
 }) => {
   const { item, content } = doc;
@@ -40,24 +49,44 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({
   const pagesStackRef = useRef<HTMLDivElement | null>(null);
   const pageRefs = useRef<Map<number, HTMLDivElement>>(new Map());
   const pageInputRef = useRef<HTMLInputElement | null>(null);
+  const zoomBeforeFitRef = useRef<number>(1.0);
+  const hideOverlayTimerRef = useRef<number | null>(null);
+  const isHoveringOverlayRef = useRef<boolean>(false);
 
-  const [currentPage, setCurrentPage] = useState<number>(1);
-  const [pageInput, setPageInput] = useState<string>('1');
+  const initialClampedPage = Math.max(1, Math.min(totalPages, initialPage));
+  const [currentPage, setCurrentPage] = useState<number>(initialClampedPage);
+  const [pageInput, setPageInput] = useState<string>(String(initialClampedPage));
   const [isEditingPage, setIsEditingPage] = useState<boolean>(false);
   const [showPageIndex, setShowPageIndex] = useState<boolean>(true);
   const [selectedText, setSelectedText] = useState<string>('');
   const [copiedNotice, setCopiedNotice] = useState<boolean>(false);
   const [jumpError, setJumpError] = useState<string | null>(null);
+  const [showFitOverlay, setShowFitOverlay] = useState<boolean>(false);
 
   useEffect(() => {
-    setCurrentPage(1);
-    setPageInput('1');
+    const startPage = Math.max(1, Math.min(totalPages, initialPage));
     setSelectedText('');
     setJumpError(null);
-    if (scrollContainerRef.current) {
+
+    if (startPage > 1) {
+      requestAnimationFrame(() => {
+        const container = scrollContainerRef.current;
+        const targetEl = pageRefs.current.get(startPage);
+        if (container && targetEl) {
+          const containerRect = container.getBoundingClientRect();
+          const targetRect = targetEl.getBoundingClientRect();
+          const targetScrollTop = container.scrollTop + (targetRect.top - containerRect.top) - 24;
+          container.scrollTo({ top: Math.max(0, targetScrollTop), behavior: 'auto' });
+        }
+      });
+    } else if (scrollContainerRef.current) {
       scrollContainerRef.current.scrollTo({ top: 0, behavior: 'auto' });
     }
-  }, [item.id]);
+  }, [item.id, totalPages, initialPage]);
+
+  useEffect(() => {
+    onPageChange?.(currentPage);
+  }, [currentPage, onPageChange]);
 
   const registerPageRef = useCallback((pageNum: number, el: HTMLDivElement | null) => {
     if (el) {
@@ -188,6 +217,63 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [zoom, onZoomChange]);
 
+  const exitFitMode = useCallback(() => {
+    if (hideOverlayTimerRef.current) {
+      window.clearTimeout(hideOverlayTimerRef.current);
+      hideOverlayTimerRef.current = null;
+    }
+    setShowFitOverlay(false);
+    onZoomChange(zoomBeforeFitRef.current);
+    onSetFitMode(false);
+  }, [onSetFitMode, onZoomChange]);
+
+  const scheduleOverlayHide = useCallback(() => {
+    if (hideOverlayTimerRef.current) {
+      window.clearTimeout(hideOverlayTimerRef.current);
+    }
+    hideOverlayTimerRef.current = window.setTimeout(() => {
+      if (!isHoveringOverlayRef.current) {
+        setShowFitOverlay(false);
+      }
+    }, 2000);
+  }, []);
+
+  const revealFitOverlay = useCallback(() => {
+    if (!isFitMode) return;
+    setShowFitOverlay(true);
+    scheduleOverlayHide();
+  }, [isFitMode, scheduleOverlayHide]);
+
+  useEffect(() => {
+    if (!isFitMode) {
+      if (hideOverlayTimerRef.current) {
+        window.clearTimeout(hideOverlayTimerRef.current);
+        hideOverlayTimerRef.current = null;
+      }
+      setShowFitOverlay(false);
+      return;
+    }
+
+    setShowFitOverlay(true);
+    scheduleOverlayHide();
+
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        exitFitMode();
+      }
+    };
+
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      window.removeEventListener('keydown', handleEsc);
+      if (hideOverlayTimerRef.current) {
+        window.clearTimeout(hideOverlayTimerRef.current);
+        hideOverlayTimerRef.current = null;
+      }
+    };
+  }, [isFitMode, exitFitMode, scheduleOverlayHide]);
+
   const handlePageSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const parsed = parseInt(pageInput.trim(), 10);
@@ -202,22 +288,24 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({
 
   const handleZoomOut = () => {
     onZoomChange(Math.max(MIN_ZOOM, Number((zoom - ZOOM_STEP).toFixed(2))));
+    if (isFitMode) revealFitOverlay();
   };
 
   const handleZoomIn = () => {
     onZoomChange(Math.min(MAX_ZOOM, Number((zoom + ZOOM_STEP).toFixed(2))));
+    if (isFitMode) revealFitOverlay();
   };
 
-  const handleFitWidth = () => {
-    const container = scrollContainerRef.current;
-    if (!container) return;
+  const handleEnterFitMode = () => {
+    zoomBeforeFitRef.current = zoom;
     const baseWidth =
       content.kind === 'pdf'
         ? (content.pageSizes[0]?.width ?? 612) * (96 / 72)
         : PAGE_SHEET_WIDTH;
-    const available = Math.max(320, container.clientWidth - 72);
+    const available = Math.max(320, window.innerWidth - 36);
     const fitZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Number((available / baseWidth).toFixed(2))));
     onZoomChange(fitZoom);
+    onSetFitMode(true);
   };
 
   const handleCopySelection = async () => {
@@ -248,9 +336,127 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({
   );
 
   return (
-    <div className="flex h-[calc(100vh-61px)] flex-col bg-[#F6F7F9]">
-      {/* Reader Control Bar */}
-      <div className="shrink-0 border-b border-slate-200 bg-white px-4 py-2.5 sm:px-6">
+    <div
+      onMouseMove={revealFitOverlay}
+      onMouseEnter={revealFitOverlay}
+      onMouseLeave={() => {
+        if (isFitMode && !isHoveringOverlayRef.current) {
+          setShowFitOverlay(false);
+        }
+      }}
+      className={
+        isFitMode
+          ? 'fixed inset-0 z-40 flex h-screen w-screen flex-col bg-[#F6F7F9]'
+          : 'flex h-[calc(100vh-61px)] flex-col bg-[#F6F7F9]'
+      }
+    >
+      {/* Floating Hover Controls in Fit Mode */}
+      {isFitMode && (
+        <div
+          onMouseEnter={() => {
+            isHoveringOverlayRef.current = true;
+            if (hideOverlayTimerRef.current) {
+              window.clearTimeout(hideOverlayTimerRef.current);
+              hideOverlayTimerRef.current = null;
+            }
+            setShowFitOverlay(true);
+          }}
+          onMouseLeave={() => {
+            isHoveringOverlayRef.current = false;
+            scheduleOverlayHide();
+          }}
+          className={`fixed top-4 left-1/2 z-50 -translate-x-1/2 transition-all duration-200 ${
+            showFitOverlay
+              ? 'pointer-events-auto translate-y-0 opacity-100'
+              : 'pointer-events-none -translate-y-2 opacity-0'
+          }`}
+        >
+          <div className="card-surface flex items-center gap-2 px-3 py-2">
+            <div className="flex items-center gap-1 border-r border-slate-200 pr-2">
+              <button
+                type="button"
+                onClick={() => jumpToPage(currentPage - 1)}
+                disabled={currentPage <= 1}
+                aria-label="Previous page"
+                className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-700 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <span className="font-heading-num px-1.5 text-xs font-bold text-slate-700 whitespace-nowrap">
+                {currentPage} / {totalPages}
+              </span>
+              <button
+                type="button"
+                onClick={() => jumpToPage(currentPage + 1)}
+                disabled={currentPage >= totalPages}
+                aria-label="Next page"
+                className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-700 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={handleZoomOut}
+                disabled={zoom <= MIN_ZOOM}
+                aria-label="Zoom out"
+                title="Zoom out"
+                className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-700 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <ZoomOut className="h-3.5 w-3.5" />
+              </button>
+              <span className="font-heading-num min-w-[44px] text-center text-xs font-bold text-slate-900">
+                {zoomPercent}%
+              </span>
+              <button
+                type="button"
+                onClick={handleZoomIn}
+                disabled={zoom >= MAX_ZOOM}
+                aria-label="Zoom in"
+                title="Zoom in"
+                className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-700 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <ZoomIn className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            {selectedText && (
+              <button
+                type="button"
+                onClick={handleCopySelection}
+                className="inline-flex h-7 items-center gap-1.5 rounded bg-blue-700 px-2.5 text-xs font-semibold text-white transition-colors hover:bg-blue-800 whitespace-nowrap"
+              >
+                {copiedNotice ? (
+                  <>
+                    <Check className="h-3.5 w-3.5" />
+                    Copied
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" />
+                    Copy
+                  </>
+                )}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={exitFitMode}
+              className="ml-1 inline-flex h-7 items-center gap-1.5 rounded-md bg-slate-900 px-3 text-xs font-semibold text-white transition-colors hover:bg-slate-800 whitespace-nowrap"
+            >
+              <Minimize2 className="h-3.5 w-3.5" />
+              Exit Fit (Esc)
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Reader Control Bar (hidden in Fit mode) */}
+      {!isFitMode && (
+        <div className="shrink-0 border-b border-slate-200 bg-white px-4 py-2.5 sm:px-6">
         <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-3">
           {/* Left: Back + Document Title + Unboxed Metadata */}
           <div className="flex min-w-0 items-center gap-3">
@@ -435,9 +641,9 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({
 
             <button
               type="button"
-              onClick={handleFitWidth}
-              title="Fit page to viewport width"
-              className="hidden h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 sm:inline-flex whitespace-nowrap shrink-0"
+              onClick={handleEnterFitMode}
+              title="Fill screen with document (Esc to exit)"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 whitespace-nowrap shrink-0"
             >
               <Maximize2 className="h-3.5 w-3.5" />
               Fit
@@ -445,11 +651,12 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({
           </div>
         </div>
       </div>
+      )}
 
       {/* Main Split Workspace */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        {/* Collapsible Page Index Rail */}
-        {showPageIndex && (
+        {/* Collapsible Page Index Rail (hidden in Fit mode) */}
+        {!isFitMode && showPageIndex && (
           <aside className="hidden w-[220px] shrink-0 flex-col border-r border-slate-200 bg-white md:flex">
             <div className="border-b border-slate-100 px-4 py-3">
               <div className="table-header-cell">Page Index</div>
@@ -489,7 +696,9 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({
         {/* Smooth Scrolling Document Canvas */}
         <div
           ref={scrollContainerRef}
-          className="flex-1 overflow-y-auto overflow-x-auto scroll-smooth px-4 py-6 sm:px-8"
+          className={`flex-1 overflow-y-auto overflow-x-auto scroll-smooth ${
+            isFitMode ? 'px-2 py-4 sm:px-4' : 'px-4 py-6 sm:px-8'
+          }`}
         >
           <div
             ref={pagesStackRef}

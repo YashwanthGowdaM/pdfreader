@@ -1,22 +1,12 @@
-# Building & Releasing Folio for Windows (.exe)
+# Building & Releasing ReadMyFile for Windows (.exe)
 
-Folio is pre-configured with Electron (`electron/main.cjs`, `electron/preload.cjs`) and `electron-builder.yml`, including Windows **Open With** / double-click file associations for `.pdf`, `.docx`, `.txt`, `.md`, `.csv`, `.tsv`, `.json`, `.rtf`, `.html`, `.xml`, and `.log`.
+ReadMyFile is pre-configured with Electron (`electron/main.cjs`, `electron/preload.cjs`) and `electron-builder.yml`, including the custom application icon (`build/icon.ico`) and Windows **Open With** / double-click file associations for `.pdf`, `.docx`, `.txt`, `.md`, `.csv`, `.tsv`, `.json`, `.rtf`, `.html`, `.xml`, and `.log`.
 
-## Option 1: Publish a Versioned GitHub Release (Recommended)
+## Option 1: Automatic GitHub Releases on Push to `main`
 
-The workflow in `.github/workflows/windows-build.yml` builds both `Folio-Setup-<version>.exe` and `Folio-Portable-<version>.exe` and publishes them directly to the **Releases** section of your GitHub repository:
+Every push to `main` automatically builds `ReadMyFile-Setup-<version>.exe` and `ReadMyFile-Portable-<version>.exe`, creates the `v<version>` Git tag from `package.json` (`"version"`), and publishes both `.exe` installers to the **Releases** section of your GitHub repository.
 
-1. **Via Git tag:**
-   ```bash
-   git tag v1.0.0
-   git push origin v1.0.0
-   ```
-   Every `v*` tag automatically creates (or updates) a GitHub Release with both `.exe` files attached.
-
-2. **Via GitHub Actions UI:**
-   Open **Actions → Build & Release Windows App → Run workflow**, optionally enter a version number (such as `1.0.0`), keep **Publish .exe installers to GitHub Releases** checked, and click **Run workflow**.
-
-*(Note: Normal commits to `main` build the `.exe` workflow artifacts without creating a Release.)*
+- To publish a new version number (for example `1.0.1`), update `"version"` in `package.json` before pushing to `main`, or trigger **Actions → Build & Release Windows App → Run workflow** and enter the version number directly.
 
 ## Option 2: Build directly on a Windows PC
 
@@ -28,5 +18,5 @@ The workflow in `.github/workflows/windows-build.yml` builds both `Folio-Setup-<
    npm run dist:win
    ```
 3. Your installers will be generated inside the `release/` folder:
-   - `Folio-Setup-1.0.0.exe` (Windows installer with Start Menu & Desktop shortcuts + file associations)
-   - `Folio-Portable-1.0.0.exe` (standalone portable executable)
+   - `ReadMyFile-Setup-1.0.0.exe` (Windows installer with Start Menu & Desktop shortcuts + file associations)
+   - `ReadMyFile-Portable-1.0.0.exe` (standalone portable executable)

@@ -53,7 +53,7 @@ function dispatchFilePathsToWindow(paths) {
   for (const filePath of paths) {
     try {
       const payload = readFilePayload(filePath);
-      mainWindow.webContents.send('folio:open-file', payload);
+      mainWindow.webContents.send('readmyfile:open-file', payload);
     } catch {
       // Ignore unreadable file path
     }
@@ -81,47 +81,18 @@ async function openFileDialog() {
   }
 }
 
-function createMenu() {
-  const template = [
-    {
-      label: 'File',
-      submenu: [
-        {
-          label: 'Open File...',
-          accelerator: 'CmdOrCtrl+O',
-          click: () => openFileDialog(),
-        },
-        { type: 'separator' },
-        { role: 'quit', label: 'Exit' },
-      ],
-    },
-    {
-      label: 'Edit',
-      submenu: [
-        { role: 'copy' },
-        { role: 'selectAll' },
-      ],
-    },
-    {
-      label: 'View',
-      submenu: [
-        { role: 'reload' },
-        { role: 'togglefullscreen' },
-      ],
-    },
-  ];
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
-}
-
 function createWindow() {
+  const windowIconPath = path.join(__dirname, '../dist/logo.png');
+
   mainWindow = new BrowserWindow({
     width: 1320,
     height: 880,
     minWidth: 900,
     minHeight: 620,
-    title: 'Folio — PDF, Word & Text Reader',
+    title: 'ReadMyFile — PDF, Word & Text Reader',
+    icon: fs.existsSync(windowIconPath) ? windowIconPath : undefined,
     backgroundColor: '#F6F7F9',
-    autoHideMenuBar: false,
+    autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -129,6 +100,9 @@ function createWindow() {
       sandbox: true,
     },
   });
+
+  mainWindow.setMenuBarVisibility(false);
+  mainWindow.removeMenu();
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) {
@@ -151,6 +125,38 @@ function createWindow() {
 
 const gotLock = app.requestSingleInstanceLock();
 
+function getCacheDir() {
+  const dir = path.join(app.getPath('userData'), 'cached-documents');
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  return dir;
+}
+
+function getCacheManifestPath() {
+  return path.join(getCacheDir(), 'manifest.json');
+}
+
+function readCacheManifest() {
+  const manifestPath = getCacheManifestPath();
+  if (!fs.existsSync(manifestPath)) return [];
+  try {
+    const raw = fs.readFileSync(manifestPath, 'utf-8');
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeCacheManifest(entries) {
+  fs.writeFileSync(getCacheManifestPath(), JSON.stringify(entries, null, 2), 'utf-8');
+}
+
+function isSafeCacheId(id) {
+  return typeof id === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(id);
+}
+
 if (!gotLock) {
   app.quit();
 } else {
@@ -168,7 +174,9 @@ if (!gotLock) {
   });
 
   app.whenReady().then(() => {
-    ipcMain.handle('folio:consume-pending-files', () => {
+    Menu.setApplicationMenu(null);
+
+    ipcMain.handle('readmyfile:consume-pending-files', () => {
       const files = pendingFilePaths.splice(0, pendingFilePaths.length);
       const payloads = [];
       for (const filePath of files) {
@@ -181,7 +189,90 @@ if (!gotLock) {
       return payloads;
     });
 
-    createMenu();
+    ipcMain.handle('readmyfile:open-dialog', () => {
+      return openFileDialog();
+    });
+
+    ipcMain.handle('readmyfile:cache-load-all', () => {
+      const cacheDir = getCacheDir();
+      const manifest = readCacheManifest();
+      const items = [];
+      for (const entry of manifest) {
+        if (!entry || !isSafeCacheId(entry.id)) continue;
+        const binPath = path.join(cacheDir, `${entry.id}.bin`);
+        if (!fs.existsSync(binPath)) continue;
+        try {
+          const buf = fs.readFileSync(binPath);
+          items.push({
+            id: entry.id,
+            name: entry.name,
+            format: entry.format,
+            sizeBytes: entry.sizeBytes,
+            addedAt: entry.addedAt,
+            numPages: entry.numPages,
+            data: new Uint8Array(buf),
+          });
+        } catch {
+          // Skip unreadable cached entry
+        }
+      }
+      return items;
+    });
+
+    ipcMain.handle('readmyfile:cache-save', (_event, item) => {
+      if (!item || !isSafeCacheId(item.id) || !item.data) return false;
+      const cacheDir = getCacheDir();
+      const binPath = path.join(cacheDir, `${item.id}.bin`);
+      const bytes = item.data instanceof Uint8Array ? item.data : new Uint8Array(item.data);
+      fs.writeFileSync(binPath, bytes);
+
+      const manifest = readCacheManifest().filter((e) => e && e.id !== item.id);
+      manifest.unshift({
+        id: item.id,
+        name: String(item.name || 'Document'),
+        format: String(item.format || 'TXT'),
+        sizeBytes: Number(item.sizeBytes || bytes.byteLength),
+        addedAt: String(item.addedAt || ''),
+        numPages: typeof item.numPages === 'number' ? item.numPages : undefined,
+      });
+      writeCacheManifest(manifest);
+      return true;
+    });
+
+    ipcMain.handle('readmyfile:cache-delete', (_event, id) => {
+      if (!isSafeCacheId(id)) return false;
+      const cacheDir = getCacheDir();
+      const binPath = path.join(cacheDir, `${id}.bin`);
+      if (fs.existsSync(binPath)) {
+        try {
+          fs.unlinkSync(binPath);
+        } catch {
+          // ignore
+        }
+      }
+      const manifest = readCacheManifest().filter((e) => e && e.id !== id);
+      writeCacheManifest(manifest);
+      return true;
+    });
+
+    ipcMain.handle('readmyfile:cache-clear', () => {
+      const cacheDir = getCacheDir();
+      const manifest = readCacheManifest();
+      for (const entry of manifest) {
+        if (!entry || !isSafeCacheId(entry.id)) continue;
+        const binPath = path.join(cacheDir, `${entry.id}.bin`);
+        if (fs.existsSync(binPath)) {
+          try {
+            fs.unlinkSync(binPath);
+          } catch {
+            // ignore
+          }
+        }
+      }
+      writeCacheManifest([]);
+      return true;
+    });
+
     createWindow();
   });
 
