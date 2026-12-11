@@ -1,0 +1,6 @@
+{
+  "name": "Folio Document Reader",
+  "description": "A clean document reader for PDF, Word, and text files with zoom controls, smooth page jumping, and PDF text selection.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
