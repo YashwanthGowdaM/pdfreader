@@ -10,6 +10,19 @@ on:
   push:
     branches:
       - main
+    paths:
+      - "src/**"
+      - "public/**"
+      - "!public/assets/aistudio/**"
+      - "electron/**"
+      - "scripts/**"
+      - "index.html"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig.json"
+      - "vite.config.ts"
+      - "electron-builder.yml"
+      - ".github/workflows/windows-build.yml"
     tags:
       - "v*"
 
