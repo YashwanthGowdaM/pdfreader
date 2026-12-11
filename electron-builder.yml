@@ -4,7 +4,7 @@ copyright: Copyright © 2026 ReadMyFile
 
 directories:
   output: release
-  buildResources: build
+  buildResources: electron/assets
 
 files:
   - dist/**/*
@@ -13,7 +13,7 @@ files:
   - "!node_modules/**/*"
 
 win:
-  icon: build/icon.ico
+  icon: electron/assets/icon.ico
   target:
     - target: nsis
       arch:
@@ -24,9 +24,9 @@ win:
 
 nsis:
   artifactName: "${productName}-Setup-${version}.${ext}"
-  installerIcon: build/icon.ico
-  uninstallerIcon: build/icon.ico
-  installerHeaderIcon: build/icon.ico
+  installerIcon: electron/assets/icon.ico
+  uninstallerIcon: electron/assets/icon.ico
+  installerHeaderIcon: electron/assets/icon.ico
   oneClick: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true

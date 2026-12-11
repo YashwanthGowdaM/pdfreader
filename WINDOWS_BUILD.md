@@ -1,6 +1,6 @@
 # Building & Releasing ReadMyFile for Windows (.exe)
 
-ReadMyFile is pre-configured with Electron (`electron/main.cjs`, `electron/preload.cjs`) and `electron-builder.yml`, including the custom application icon (`build/icon.ico`) and Windows **Open With** / double-click file associations for `.pdf`, `.docx`, `.txt`, `.md`, `.csv`, `.tsv`, `.json`, `.rtf`, `.html`, `.xml`, and `.log`.
+ReadMyFile is pre-configured with Electron (`electron/main.cjs`, `electron/preload.cjs`) and `electron-builder.yml`, including the custom application icon (`electron/assets/icon.ico`) and Windows **Open With** / double-click file associations for `.pdf`, `.docx`, `.txt`, `.md`, `.csv`, `.tsv`, `.json`, `.rtf`, `.html`, `.xml`, and `.log`.
 
 ## Option 1: Automatic GitHub Releases on Push to `main`
 
