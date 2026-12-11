@@ -35,6 +35,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -48,18 +50,50 @@ jobs:
           $pkgVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $tag = ""
 
+          function Parse-SemVer([string]$v) {
+            if ($v -match '^v?(\d+)\.(\d+)\.(\d+)$') {
+              return [PSCustomObject]@{
+                Major = [int]$Matches[1]
+                Minor = [int]$Matches[2]
+                Patch = [int]$Matches[3]
+              }
+            }
+            return $null
+          }
+
+          function Compare-SemVer($a, $b) {
+            if ($a.Major -ne $b.Major) { return $a.Major.CompareTo($b.Major) }
+            if ($a.Minor -ne $b.Minor) { return $a.Minor.CompareTo($b.Minor) }
+            return $a.Patch.CompareTo($b.Patch)
+          }
+
           if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -match "^v(.+)$") {
             $version = $Matches[1]
             $tag = $env:GITHUB_REF_NAME
-          } elseif ("${{ github.event_name }}" -eq "workflow_dispatch") {
-            $inputVer = "${{ inputs.version }}".Trim().TrimStart("v")
-            $version = if ($inputVer) { $inputVer } else { $pkgVersion }
+          } elseif ("${{ github.event_name }}" -eq "workflow_dispatch" -and "${{ inputs.version }}".Trim()) {
+            $version = "${{ inputs.version }}".Trim().TrimStart("v")
             $tag = "v$version"
           } else {
-            $version = $pkgVersion
+            git fetch --tags --force
+            $allTags = git tag -l "v*"
+            $latest = $null
+            foreach ($t in $allTags) {
+              $parsed = Parse-SemVer $t.Trim()
+              if ($parsed -and (-not $latest -or (Compare-SemVer $parsed $latest) -gt 0)) {
+                $latest = $parsed
+              }
+            }
+
+            $pkgSem = Parse-SemVer $pkgVersion
+            if ($latest -and $pkgSem -and (Compare-SemVer $pkgSem $latest) -le 0) {
+              $version = "$($latest.Major).$($latest.Minor).$($latest.Patch + 1)"
+            } else {
+              $version = $pkgVersion
+            }
             $tag = "v$version"
           }
 
+          Write-Host "Resolved release version: $version (tag: $tag)"
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 

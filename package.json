@@ -3,7 +3,7 @@
   "description": "ReadMyFile PDF, Word, and text document reader",
   "author": "ReadMyFile",
   "private": true,
-  "version": "1.0.0",
+  "version": "2.0.1",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
