@@ -1,10 +1,25 @@
-name: Build Windows Application
+name: Build & Release Windows App
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (e.g. 1.0.0). Leave blank to use package.json version."
+        required: false
+        default: ""
+      publish_release:
+        description: "Publish .exe installers to GitHub Releases"
+        type: boolean
+        required: false
+        default: true
   push:
     branches:
       - main
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
 
 jobs:
   build-windows:
@@ -18,19 +33,79 @@ jobs:
         with:
           node-version: 22
 
+      - name: Determine release version
+        id: meta
+        shell: pwsh
+        run: |
+          $pkgVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $tag = ""
+          $shouldRelease = "false"
+
+          if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -match "^v(.+)$") {
+            $version = $Matches[1]
+            $tag = $env:GITHUB_REF_NAME
+            $shouldRelease = "true"
+          } elseif ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            $inputVer = "${{ inputs.version }}".Trim().TrimStart("v")
+            $version = if ($inputVer) { $inputVer } else { $pkgVersion }
+            $tag = "v$version"
+            if ("${{ inputs.publish_release }}" -eq "true") {
+              $shouldRelease = "true"
+            }
+          } else {
+            $version = $pkgVersion
+          }
+
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "should_release=$shouldRelease" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
       - name: Install dependencies
         run: |
           npm install --legacy-peer-deps
           npm install -D electron electron-builder --legacy-peer-deps
 
-      - name: Build Windows installer (.exe)
+      - name: Sync package version
+        shell: pwsh
+        run: |
+          $targetVer = "${{ steps.meta.outputs.version }}"
+          $pkgVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($targetVer -and $targetVer -ne $pkgVersion) {
+            npm version $targetVer --no-git-tag-version
+          }
+
+      - name: Build Windows installers (.exe)
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: npm run dist:win
 
-      - name: Upload Windows installers
+      - name: Upload Windows build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Folio-Windows-Installer
+          name: Folio-Windows-${{ steps.meta.outputs.version }}
           path: |
             release/*.exe
+
+      - name: Publish to GitHub Releases
+        if: steps.meta.outputs.should_release == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $files = Get-ChildItem -Path release -Filter "*.exe" | ForEach-Object { $_.FullName }
+          if (-not $files) {
+            throw "No .exe files found in release/"
+          }
+
+          $PSNativeCommandUseErrorActionPreference = $false
+          $ErrorActionPreference = "Continue"
+          gh release view $tag --json id *> $null
+          $releaseExists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = "Stop"
+
+          if ($releaseExists) {
+            gh release upload $tag $files --clobber
+          } else {
+            gh release create $tag $files --title "Folio $tag" --generate-notes
+          }
