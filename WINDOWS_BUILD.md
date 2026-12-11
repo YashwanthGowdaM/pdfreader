@@ -7,8 +7,8 @@ Folio is pre-configured with Electron (`electron/main.cjs`, `electron/preload.cj
 1. Install [Node.js 22+](https://nodejs.org/).
 2. Open PowerShell or Command Prompt in the project folder and run:
    ```powershell
-   npm install
-   npm install -D electron electron-builder
+   npm install --legacy-peer-deps
+   npm install -D electron electron-builder --legacy-peer-deps
    npm run dist:win
    ```
 3. Your installers will be generated inside the `release/` folder:
