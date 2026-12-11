@@ -1,0 +1,65 @@
+appId: com.folio.reader
+productName: Folio
+copyright: Copyright © 2026 Folio
+
+directories:
+  output: release
+
+files:
+  - dist/**/*
+  - electron/**/*
+  - package.json
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+
+nsis:
+  artifactName: "${productName}-Setup-${version}.${ext}"
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+
+portable:
+  artifactName: "${productName}-Portable-${version}.${ext}"
+
+fileAssociations:
+  - ext: pdf
+    name: PDF Document
+    role: Viewer
+  - ext: docx
+    name: Word Document
+    role: Viewer
+  - ext: txt
+    name: Text Document
+    role: Viewer
+  - ext: md
+    name: Markdown Document
+    role: Viewer
+  - ext: csv
+    name: CSV Spreadsheet
+    role: Viewer
+  - ext: tsv
+    name: TSV Spreadsheet
+    role: Viewer
+  - ext: json
+    name: JSON Document
+    role: Viewer
+  - ext: rtf
+    name: Rich Text Document
+    role: Viewer
+  - ext: html
+    name: HTML Document
+    role: Viewer
+  - ext: xml
+    name: XML Document
+    role: Viewer
+  - ext: log
+    name: Log File
+    role: Viewer

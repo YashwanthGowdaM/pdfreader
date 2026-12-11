@@ -123,6 +123,89 @@ export default function App() {
     []
   );
 
+  const openDesktopPayloads = useCallback(async (payloads: { name: string; sizeBytes: number; data: Uint8Array }[]) => {
+    if (payloads.length === 0) return;
+    setIsLoading(true);
+    setErrorMessage(null);
+
+    let lastOpened: DocumentItem | null = null;
+
+    for (let i = 0; i < payloads.length; i++) {
+      const payload = payloads[i];
+      const format = detectFormat(payload.name);
+      if (!format) {
+        setErrorMessage(
+          `Unsupported file format for "${payload.name}". Supported: PDF, DOCX, TXT, MD, CSV, TSV, JSON, RTF, HTML, XML, LOG.`
+        );
+        continue;
+      }
+
+      try {
+        const buffer = payload.data.buffer.slice(
+          payload.data.byteOffset,
+          payload.data.byteOffset + payload.data.byteLength
+        ) as ArrayBuffer;
+        const parsed = await parseDocumentBuffer(payload.name, buffer);
+        const now = new Date();
+        const timeStr = now.toLocaleTimeString([], {
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+
+        const newItem: DocumentItem = {
+          id: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          name: payload.name,
+          format,
+          sizeBytes: payload.sizeBytes,
+          addedAt: timeStr,
+          buffer,
+          numPages: parsed.numPages,
+        };
+
+        setDocuments((prev) => [newItem, ...prev]);
+
+        if (i === payloads.length - 1) {
+          destroyPdfIfNeeded(activePdfRef.current);
+          setActiveDoc({ item: newItem, content: parsed });
+          lastOpened = newItem;
+        } else if (parsed.kind === 'pdf') {
+          parsed.pdf.loadingTask.destroy().catch(() => {});
+        }
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : 'Failed to read file.';
+        setErrorMessage(`Could not open "${payload.name}": ${msg}`);
+      }
+    }
+
+    setIsLoading(false);
+    if (lastOpened) {
+      setView('reader');
+    }
+  }, []);
+
+  useEffect(() => {
+    const bridge = window.folioDesktop;
+    if (!bridge) return;
+
+    bridge
+      .consumePendingFiles()
+      .then((payloads) => {
+        if (payloads.length > 0) {
+          openDesktopPayloads(payloads);
+        }
+      })
+      .catch(() => {});
+
+    const unsubscribe = bridge.onOpenFile((payload) => {
+      openDesktopPayloads([payload]);
+    });
+
+    return () => {
+      unsubscribe();
+    };
+  }, [openDesktopPayloads]);
+
   const handleRemoveDocument = useCallback(
     (id: string) => {
       setDocuments((prev) => prev.filter((d) => d.id !== id));
